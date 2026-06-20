@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CyberLog — My Daily Knowledge Journal</title>
+  <meta name="description" content="A personal cybersecurity knowledge blog to track daily skills, CTF writeups, tools, and techniques learned." />
+  <meta property="og:title" content="CyberLog — Daily Knowledge Journal" />
+  <meta property="og:description" content="Track your daily cybersecurity learning journey." />
+  <link rel="stylesheet" href="style.css" />
+  <!-- Firebase SDK -->
+  <script type="module">
+    import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js';
+    import {
+      getFirestore, collection, addDoc, getDocs, doc,
+      updateDoc, deleteDoc, query, orderBy, serverTimestamp
+    } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
+    window.__fbModules = { initializeApp, getFirestore, collection, addDoc, getDocs, doc, updateDoc, deleteDoc, query, orderBy, serverTimestamp };
+  </script>
+</head>
+<body>
+
+<!-- Background Grid -->
+<div class="bg-grid"></div>
+
+<!-- Firebase Setup Overlay -->
+<div class="setup-overlay" id="setupOverlay">
+  <div class="setup-card">
+    <div class="logo">🔐</div>
+    <h2>Connect Your Firebase</h2>
+    <p>
+      Your blog posts sync across devices using Firebase Firestore.
+      Paste your Firebase project config below to get started.<br>
+      <strong>Your data is only yours — no one else can access it.</strong>
+    </p>
+    <div class="setup-fields">
+      <div class="form-group">
+        <label>API Key</label>
+        <input type="text" class="form-input" id="cfgApiKey" placeholder="AIzaSy..." />
+      </div>
+      <div class="form-group">
+        <label>Auth Domain</label>
+        <input type="text" class="form-input" id="cfgAuthDomain" placeholder="your-project.firebaseapp.com" />
+      </div>
+      <div class="form-group">
+        <label>Project ID</label>
+        <input type="text" class="form-input" id="cfgProjectId" placeholder="your-project-id" />
+      </div>
+    </div>
+    <div style="margin-top:24px;">
+      <button class="btn-primary" id="connectFirebaseBtn" style="width:100%;justify-content:center;padding:14px;" onclick="window.connectFirebase()">
+        ⚡ Connect &amp; Launch Blog
+      </button>
+    </div>
+    <p class="setup-hint">
+      Don't have a Firebase project?
+      <a href="https://console.firebase.google.com/" target="_blank">Create one free →</a>
+      then go to Project Settings → Your Apps → Web App → Config.
+      Enable <strong>Firestore Database</strong> in test mode.
+    </p>
+  </div>
+</div>
+
+<!-- App Shell -->
+<div id="app" style="display:none;">
+
+  <!-- Navbar -->
+  <nav class="navbar">
+    <div class="nav-inner">
+      <a href="#" class="nav-logo" onclick="showView('home');return false;">
+        <div class="logo-icon">🛡️</div>
+        CyberLog
+      </a>
+
+      <div class="nav-links">
+        <button class="nav-btn active" id="navHome" onclick="showView('home')">🏠 Home</button>
+        <button class="nav-btn" id="navPosts" onclick="showView('posts')">📋 All Posts</button>
+        <button class="nav-btn" id="navStats" onclick="showView('stats')">📊 Stats</button>
+      </div>
+
+      <div class="nav-actions">
+        <!-- Export dropdown -->
+        <div class="dropdown-wrap">
+          <button class="btn-icon" id="exportBtn" title="Export" onclick="toggleExportMenu()">💾</button>
+          <div class="dropdown-menu" id="exportMenu">
+            <button class="dropdown-item" onclick="exportJSON()">📄 Export JSON</button>
+            <button class="dropdown-item" onclick="exportMarkdown()">📝 Export Markdown</button>
+          </div>
+        </div>
+        <button class="btn-icon" id="themeToggle" title="Toggle theme" onclick="toggleTheme()">🌙</button>
+        <button class="btn-primary" onclick="showView('write')">✍️ New Post</button>
+      </div>
+    </div>
+  </nav>
+
+  <!-- ════ HOME VIEW ════ -->
+  <div class="view active" id="viewHome">
+    <div class="container">
+      <!-- Hero -->
+      <section class="hero">
+        <div class="hero-badge">🔐 Cybersecurity Knowledge Tracker</div>
+        <h1>Track Every Skill<br><span class="gradient-text">You Conquer Daily</span></h1>
+        <p>Document your learning journey — tools, techniques, CTF writeups, and concepts. One post at a time.</p>
+        <button class="btn-primary" style="margin:0 auto;font-size:1rem;padding:13px 28px;" onclick="showView('write')">
+          ✍️ Write Today's Entry
+        </button>
+      </section>
+
+      <!-- Stats Row -->
+      <div class="stats-row">
+        <div class="stat-card">
+          <span class="stat-icon">📝</span>
+          <div class="stat-value" id="statPosts">0</div>
+          <div class="stat-label">Total Posts</div>
+        </div>
+        <div class="stat-card">
+          <span class="stat-icon">🔤</span>
+          <div class="stat-value" id="statWords">0</div>
+          <div class="stat-label">Words Written</div>
+        </div>
+        <div class="stat-card">
+          <span class="stat-icon">🏷️</span>
+          <div class="stat-value" id="statCategories">0</div>
+          <div class="stat-label">Categories</div>
+        </div>
+        <div class="stat-card">
+          <span class="stat-icon">📅</span>
+          <div class="stat-value" id="statDays">0</div>
+          <div class="stat-label">Active Days</div>
+        </div>
+      </div>
+
+      <!-- Streak Banner -->
+      <div class="streak-banner">
+        <div class="streak-left">
+          <div class="streak-fire">🔥</div>
+          <div>
+            <div class="streak-count" id="streakCount">0</div>
+            <div class="streak-label">Day Streak — Keep it going!</div>
+          </div>
+        </div>
+        <div class="streak-dots" id="streakDots"></div>
+      </div>
+
+      <!-- Recent Posts -->
+      <div class="section-header">
+        <div class="section-title">Recent <span>Entries</span></div>
+        <button class="btn-read" onclick="showView('posts')">View All →</button>
+      </div>
+
+      <div id="homePostsGrid" class="posts-grid">
+        <div class="loader"><div class="spinner"></div><span style="color:var(--text-muted);font-size:0.85rem;">Loading posts…</span></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ════ ALL POSTS VIEW ════ -->
+  <div class="view" id="viewPosts">
+    <div class="container" style="padding-top:48px;">
+      <div class="section-header" style="margin-bottom:32px;">
+        <div class="section-title">All <span>Posts</span></div>
+        <button class="btn-primary" onclick="showView('write')">✍️ New Post</button>
+      </div>
+
+      <!-- Filter Bar -->
+      <div class="filter-bar">
+        <div class="filter-search">
+          <span class="search-icon">🔍</span>
+          <input type="text" id="searchInput" placeholder="Search posts, tags, content…" oninput="filterPosts()" />
+        </div>
+        <div class="filter-chips" id="categoryChips">
+          <button class="chip active" data-cat="all" onclick="setCategory(this,'all')">All</button>
+          <button class="chip" data-cat="Network Security" onclick="setCategory(this,'Network Security')">🌐 Network</button>
+          <button class="chip" data-cat="Malware Analysis" onclick="setCategory(this,'Malware Analysis')">🦠 Malware</button>
+          <button class="chip" data-cat="Web Security" onclick="setCategory(this,'Web Security')">🕸️ Web</button>
+          <button class="chip" data-cat="Cryptography" onclick="setCategory(this,'Cryptography')">🔑 Crypto</button>
+          <button class="chip" data-cat="OSINT" onclick="setCategory(this,'OSINT')">🔎 OSINT</button>
+          <button class="chip" data-cat="Digital Forensics" onclick="setCategory(this,'Digital Forensics')">🧪 Forensics</button>
+          <button class="chip" data-cat="Tools & Setup" onclick="setCategory(this,'Tools & Setup')">🛠️ Tools</button>
+          <button class="chip" data-cat="CTF" onclick="setCategory(this,'CTF')">🏁 CTF</button>
+          <button class="chip" data-cat="Linux & OS" onclick="setCategory(this,'Linux & OS')">🐧 Linux</button>
+          <button class="chip" data-cat="Other" onclick="setCategory(this,'Other')">📦 Other</button>
+        </div>
+      </div>
+
+      <div id="allPostsGrid" class="posts-grid">
+        <div class="loader"><div class="spinner"></div></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ════ STATS VIEW ════ -->
+  <div class="view" id="viewStats">
+    <div class="container" style="padding-top:48px;padding-bottom:80px;">
+      <div class="section-title" style="margin-bottom:32px;">Your <span style="color:var(--accent-1);">Progress</span></div>
+
+      <!-- Activity Heatmap -->
+      <div class="heatmap-section">
+        <div class="section-header">
+          <div style="font-size:0.95rem;font-weight:600;color:var(--text-secondary);">📅 Activity in the Last 90 Days</div>
+        </div>
+        <div class="heatmap-grid" id="heatmapGrid"></div>
+      </div>
+
+      <!-- Category breakdown -->
+      <div class="section-title" style="margin-bottom:20px;font-size:1.1rem;">Category Breakdown</div>
+      <div id="categoryBreakdown" class="posts-grid"></div>
+    </div>
+  </div>
+
+  <!-- ════ WRITE VIEW ════ -->
+  <div class="view" id="viewWrite">
+    <div class="editor-container">
+      <div class="editor-header">
+        <h2 id="editorTitle">✍️ New Knowledge Entry</h2>
+        <p id="editorSubtitle">Document what you learned today — be detailed, future-you will thank you.</p>
+      </div>
+
+      <form class="editor-form" onsubmit="savePost(event)">
+        <input type="hidden" id="editPostId" value="" />
+
+        <div class="form-group">
+          <label>Post Title *</label>
+          <input type="text" class="form-input" id="postTitle" placeholder="e.g., How SQL Injection Works + Blind SQLi Techniques" required maxlength="120" />
+        </div>
+
+        <div class="form-row">
+          <div class="form-group">
+            <label>Category *</label>
+            <select class="form-select" id="postCategory" required>
+              <option value="" disabled selected>Select a category…</option>
+              <option value="Network Security">🌐 Network Security</option>
+              <option value="Malware Analysis">🦠 Malware Analysis</option>
+              <option value="Web Security">🕸️ Web Security</option>
+              <option value="Cryptography">🔑 Cryptography</option>
+              <option value="OSINT">🔎 OSINT</option>
+              <option value="Digital Forensics">🧪 Digital Forensics</option>
+              <option value="Tools & Setup">🛠️ Tools & Setup</option>
+              <option value="CTF">🏁 CTF</option>
+              <option value="Linux & OS">🐧 Linux & OS</option>
+              <option value="Other">📦 Other</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label>Tags (comma separated)</label>
+            <input type="text" class="form-input" id="postTags" placeholder="nmap, sql-injection, metasploit" />
+          </div>
+        </div>
+
+        <!-- Editor with preview tabs -->
+        <div class="form-group">
+          <label>Content (Markdown Supported) *</label>
+          <div class="editor-tabs">
+            <button type="button" class="editor-tab active" id="tabWrite" onclick="switchTab('write')">✏️ Write</button>
+            <button type="button" class="editor-tab" id="tabPreview" onclick="switchTab('preview')">👁️ Preview</button>
+          </div>
+          <div class="editor-toolbar">
+            <button type="button" class="toolbar-btn" onclick="insertMd('**','**')" title="Bold">B</button>
+            <button type="button" class="toolbar-btn" onclick="insertMd('*','*')" title="Italic"><em>I</em></button>
+            <button type="button" class="toolbar-btn" onclick="insertMd('`','`')" title="Inline code">〈/〉</button>
+            <button type="button" class="toolbar-btn" onclick="insertMd('\n```\n','\n```')" title="Code block">⬜ Code</button>
+            <button type="button" class="toolbar-btn" onclick="insertMdPrefix('## ')" title="Heading">H2</button>
+            <button type="button" class="toolbar-btn" onclick="insertMdPrefix('### ')" title="Sub-heading">H3</button>
+            <button type="button" class="toolbar-btn" onclick="insertMdPrefix('- ')" title="List item">• List</button>
+            <button type="button" class="toolbar-btn" onclick="insertMdPrefix('> ')" title="Blockquote">❝ Quote</button>
+            <button type="button" class="toolbar-btn" onclick="insertMd('\n---\n','')" title="Divider">— HR</button>
+          </div>
+          <textarea class="form-textarea" id="postContent" placeholder="Write in Markdown...
+
+## What I Learned
+Today I explored **SQL Injection** techniques...
+
+## Key Commands
+```bash
+sqlmap -u 'http://target.com/page?id=1'
+```
+
+## References
+- [OWASP SQLi](https://owasp.org/www-community/attacks/SQL_Injection)
+" oninput="updatePreview();updateCharCount()" required></textarea>
+          <div class="editor-preview" id="editorPreview"></div>
+          <div class="char-counter" id="charCounter">0 chars · 0 words</div>
+        </div>
+
+        <div class="form-group">
+          <label>Key Takeaway (optional)</label>
+          <input type="text" class="form-input" id="postTakeaway" placeholder="One sentence summary of what you learned…" maxlength="200" />
+        </div>
+
+        <div class="form-group">
+          <label>Difficulty / Depth</label>
+          <select class="form-select" id="postDifficulty">
+            <option value="Beginner">🟢 Beginner</option>
+            <option value="Intermediate" selected>🟡 Intermediate</option>
+            <option value="Advanced">🔴 Advanced</option>
+          </select>
+        </div>
+
+        <div class="form-actions">
+          <button type="button" class="btn-secondary" onclick="cancelEdit()">Cancel</button>
+          <button type="button" class="btn-danger" id="deletePostBtn" style="display:none;" onclick="deleteCurrentPost()">🗑️ Delete</button>
+          <button type="submit" class="btn-primary" id="submitPostBtn">💾 Save Post</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ════ POST DETAIL VIEW ════ -->
+  <div class="view" id="viewDetail">
+    <div class="post-detail-container">
+      <button class="post-detail-back" onclick="goBack()">← Back</button>
+      <div id="postDetailContent"></div>
+    </div>
+  </div>
+
+</div>
+
+  <!-- Footer -->
+  <footer class="site-footer">
+    <div class="container">
+      <div class="footer-inner">
+        <div class="footer-brand">
+          <span class="logo-icon" style="width:28px;height:28px;font-size:0.85rem;display:inline-grid;place-items:center;background:var(--grad-main);border-radius:8px;">🛡️</span>
+          <span class="footer-name">CyberLog</span>
+        </div>
+        <div class="footer-credit">
+          Built by <span class="footer-author">Parth Dhande</span> for tracking his progress 🚀
+        </div>
+        <div class="footer-year" id="footerYear"></div>
+      </div>
+    </div>
+  </footer>
+
+</div>
+
+<!-- Toast Container -->
+<div class="toast-container" id="toastContainer"></div>
+
+<script src="app.js"></script>
+</body>
+</html>
