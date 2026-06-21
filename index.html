@@ -50,9 +50,12 @@
         <input type="text" class="form-input" id="cfgProjectId" placeholder="your-project-id" />
       </div>
     </div>
-    <div style="margin-top:24px;">
-      <button class="btn-primary" id="connectFirebaseBtn" style="width:100%;justify-content:center;padding:14px;" onclick="window.connectFirebase()">
-        ⚡ Connect &amp; Launch Blog
+    <div style="margin-top:24px;display:flex;gap:12px;">
+      <button class="btn-secondary" id="cancelSetupBtn" style="flex:1;justify-content:center;padding:14px;" onclick="window.hideAdminLogin()">
+        Cancel
+      </button>
+      <button class="btn-primary" id="connectFirebaseBtn" style="flex:2;justify-content:center;padding:14px;" onclick="window.connectFirebase()">
+        ⚡ Connect &amp; Launch
       </button>
     </div>
     <p class="setup-hint">
@@ -91,7 +94,7 @@
           </div>
         </div>
         <button class="btn-icon" id="themeToggle" title="Toggle theme" onclick="toggleTheme()">🌙</button>
-        <button class="btn-primary nav-new-post-btn" onclick="showView('write')">✍️ New Post</button>
+        <button class="btn-primary nav-new-post-btn" id="navNewPost" onclick="showView('write')">✍️ New Post</button>
         <button class="hamburger" id="hamburgerBtn" onclick="toggleMobileNav()" aria-label="Toggle menu">
           <span></span><span></span><span></span>
         </button>
@@ -109,7 +112,7 @@
     <button class="mobile-nav-btn" onclick="showView('home');toggleMobileNav()">🏠 Home</button>
     <button class="mobile-nav-btn" onclick="showView('posts');toggleMobileNav()">📋 All Posts</button>
     <button class="mobile-nav-btn" onclick="showView('stats');toggleMobileNav()">📊 Stats</button>
-    <button class="mobile-nav-btn" onclick="showView('write');toggleMobileNav()">✍️ New Post</button>
+    <button class="mobile-nav-btn" id="mobileNavNewPost" onclick="showView('write');toggleMobileNav()">✍️ New Post</button>
   </div>
 
   <!-- ════ HOME VIEW ════ -->
@@ -350,7 +353,9 @@ sqlmap -u 'http://target.com/page?id=1'
           <span class="footer-name">CyberLog</span>
         </div>
         <div class="footer-credit">
-          Built by <span class="footer-author">Parth Dhande</span> for tracking his progress 🚀
+          Built by <span class="footer-author">Parth Dhande</span> 🚀
+          &nbsp;&middot;&nbsp;
+          <a href="#" onclick="window.showAdminLogin();return false;" style="color:var(--text-muted);text-decoration:none;font-size:0.8rem;transition:var(--transition);" onmouseover="this.style.color='var(--text-secondary)'" onmouseout="this.style.color='var(--text-muted)'">Admin Access</a>
         </div>
         <div class="footer-year" id="footerYear"></div>
       </div>

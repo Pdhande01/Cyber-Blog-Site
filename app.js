@@ -14,6 +14,7 @@ let isLightMode = false;
 let bookmarks = JSON.parse(localStorage.getItem('bookmarks') || '[]');
 let autoSaveTimer = null;
 let deleteTargetId = null;
+let isAdmin = false;
 
 // ─── Firebase Connect ─────────────────────────────
 async function connectFirebase() {
@@ -31,6 +32,7 @@ async function connectFirebase() {
     db = getFirestore(app);
 
     localStorage.setItem('fb_config', JSON.stringify({ apiKey, authDomain, projectId }));
+    isAdmin = true;
     launchApp();
   } catch (e) {
     showToast('Firebase connection failed: ' + e.message, 'error');
@@ -59,6 +61,9 @@ async function tryAutoConnect() {
   // Fallback to owner's database configuration if none is stored locally
   if (!cfg) {
     cfg = DEFAULT_FB_CONFIG;
+    isAdmin = false;
+  } else {
+    isAdmin = true;
   }
 
   try {
@@ -75,6 +80,7 @@ async function tryAutoConnect() {
 async function launchApp() {
   document.getElementById('setupOverlay').style.display = 'none';
   document.getElementById('app').style.display = 'block';
+  updateAdminUI();
   await loadPosts();
   renderHome();
   renderHeatmap();
@@ -83,6 +89,28 @@ async function launchApp() {
 
   if (localStorage.getItem('theme') === 'light') toggleTheme(true);
 }
+
+function updateAdminUI() {
+  const navNewPostBtn = document.getElementById('navNewPost');
+  const mobileNavNewPostBtn = document.getElementById('mobileNavNewPost');
+  
+  if (navNewPostBtn) {
+    navNewPostBtn.style.display = isAdmin ? 'inline-flex' : 'none';
+  }
+  if (mobileNavNewPostBtn) {
+    mobileNavNewPostBtn.style.display = isAdmin ? 'block' : 'none';
+  }
+}
+
+function showAdminLogin() {
+  document.getElementById('setupOverlay').style.display = 'flex';
+}
+window.showAdminLogin = showAdminLogin;
+
+function hideAdminLogin() {
+  document.getElementById('setupOverlay').style.display = 'none';
+}
+window.hideAdminLogin = hideAdminLogin;
 
 // ─── Firestore CRUD ──────────────────────────────
 async function loadPosts() {
@@ -121,6 +149,11 @@ async function deletePost(id) {
 
 // ─── View Router ─────────────────────────────────
 function showView(name) {
+  if (name === 'write' && !isAdmin) {
+    showToast('Admin access required to write posts', 'error');
+    return;
+  }
+
   document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
   document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
 
@@ -344,6 +377,13 @@ function openPost(id) {
   const readMin    = Math.max(1, Math.ceil(words / 200));
   const isBookmarked = bookmarks.includes(id);
 
+  const adminActions = isAdmin
+    ? `<div class="post-detail-actions">
+        <button class="btn-primary" onclick="editPost('${post.id}')">✏️ Edit Post</button>
+        <button class="btn-danger" onclick="openDeleteModal('${post.id}')">🗑️ Delete</button>
+      </div>`
+    : '';
+
   document.getElementById('postDetailContent').innerHTML = `
     <div class="post-detail-meta">
       <span class="post-category ${catClass}">${post.category || 'Other'}</span>
@@ -360,10 +400,7 @@ function openPost(id) {
     ${post.takeaway ? `<div style="background:rgba(0,212,255,0.06);border:1px solid rgba(0,212,255,0.2);border-radius:12px;padding:16px 20px;margin-bottom:28px;color:var(--text-secondary);font-size:0.9rem;"><strong style="color:var(--accent-1);">💡 Key Takeaway:</strong> ${escHtml(post.takeaway)}</div>` : ''}
     <div class="post-detail-content">${parseMarkdown(post.content || '')}</div>
     ${tagsHTML ? `<div class="post-tags" style="margin-top:32px;">${tagsHTML}</div>` : ''}
-    <div class="post-detail-actions">
-      <button class="btn-primary" onclick="editPost('${post.id}')">✏️ Edit Post</button>
-      <button class="btn-danger" onclick="openDeleteModal('${post.id}')">🗑️ Delete</button>
-    </div>
+    ${adminActions}
   `;
 
   showView('detail');
