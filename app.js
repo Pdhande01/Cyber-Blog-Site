@@ -38,19 +38,36 @@ async function connectFirebase() {
 }
 window.connectFirebase = connectFirebase;
 
-// ─── Auto-connect from stored config ─────────────
+// ─── Auto-connect from stored config or fallback ──
+const DEFAULT_FB_CONFIG = {
+  apiKey: "AIzaSyAzjjrtSFL5pUOAgWyiBfy9HOIc9ajOxu0",
+  authDomain: "blog-site-26051.firebaseapp.com",
+  projectId: "blog-site-26051"
+};
+
 async function tryAutoConnect() {
+  let cfg = null;
   const stored = localStorage.getItem('fb_config');
-  if (!stored) return;
+  if (stored) {
+    try {
+      cfg = JSON.parse(stored);
+    } catch (e) {
+      localStorage.removeItem('fb_config');
+    }
+  }
+
+  // Fallback to owner's database configuration if none is stored locally
+  if (!cfg) {
+    cfg = DEFAULT_FB_CONFIG;
+  }
 
   try {
-    const cfg = JSON.parse(stored);
     const { initializeApp, getFirestore } = window.__fbModules;
     const app = initializeApp(cfg);
     db = getFirestore(app);
     launchApp();
   } catch (e) {
-    localStorage.removeItem('fb_config');
+    console.error("Firebase connection failed:", e);
   }
 }
 
