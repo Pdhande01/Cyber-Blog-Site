@@ -11,6 +11,9 @@ let activeCategory = 'all';
 let lastView = 'home';
 let editingPostId = null;
 let isLightMode = false;
+let bookmarks = JSON.parse(localStorage.getItem('bookmarks') || '[]');
+let autoSaveTimer = null;
+let deleteTargetId = null;
 
 // ─── Firebase Connect ─────────────────────────────
 async function connectFirebase() {
@@ -27,7 +30,6 @@ async function connectFirebase() {
     const app = initializeApp({ apiKey, authDomain, projectId });
     db = getFirestore(app);
 
-    // Store config
     localStorage.setItem('fb_config', JSON.stringify({ apiKey, authDomain, projectId }));
     launchApp();
   } catch (e) {
@@ -59,8 +61,9 @@ async function launchApp() {
   await loadPosts();
   renderHome();
   renderHeatmap();
+  startTypewriter();
+  restoreDraftIfAny();
 
-  // Theme
   if (localStorage.getItem('theme') === 'light') toggleTheme(true);
 }
 
@@ -74,7 +77,6 @@ async function loadPosts() {
     allPosts = snap.docs.map(d => ({ id: d.id, ...d.data() }));
     filteredPosts = [...allPosts];
   } catch (e) {
-    // Might be first run — no posts yet
     allPosts = [];
     filteredPosts = [];
   }
@@ -112,9 +114,9 @@ function showView(name) {
 
   if (name !== 'detail') lastView = name;
 
-  if (name === 'home') renderHome();
-  if (name === 'posts') renderAllPosts();
-  if (name === 'stats') { renderStats(); renderHeatmap(); }
+  if (name === 'home')  { renderHome(); }
+  if (name === 'posts') { renderAllPosts(); }
+  if (name === 'stats') { renderStats(); renderHeatmap(); renderCategoryBreakdown(); }
   if (name === 'write') {
     editingPostId = null;
     document.getElementById('editPostId').value = '';
@@ -123,6 +125,7 @@ function showView(name) {
     document.getElementById('deletePostBtn').style.display = 'none';
     document.getElementById('submitPostBtn').textContent = '💾 Save Post';
     clearForm();
+    initAutoSave();
   }
 }
 window.showView = showView;
@@ -138,27 +141,30 @@ function renderHome() {
   renderStreak();
   const grid = document.getElementById('homePostsGrid');
   const recent = allPosts.slice(0, 6);
-  grid.innerHTML = recent.length ? recent.map(renderPostCard).join('') : emptyState('✍️', "No posts yet", "Start your learning journey — write your first entry!");
+  grid.innerHTML = recent.length
+    ? recent.map(renderPostCard).join('')
+    : emptyState('✍️', "No posts yet", "Start your learning journey — write your first entry!");
 }
 
 function renderStats() {
-  const totalPosts = allPosts.length;
-  const totalWords = allPosts.reduce((acc, p) => acc + wordCount(p.content || ''), 0);
-  const cats = new Set(allPosts.map(p => p.category).filter(Boolean));
-  const days = new Set(allPosts.map(p => dateStr(p.createdAt)).filter(Boolean));
+  const totalPosts  = allPosts.length;
+  const totalWords  = allPosts.reduce((acc, p) => acc + wordCount(p.content || ''), 0);
+  const cats        = new Set(allPosts.map(p => p.category).filter(Boolean));
+  const days        = new Set(allPosts.map(p => dateStr(p.createdAt)).filter(Boolean));
 
-  setText('statPosts', totalPosts.toLocaleString());
-  setText('statWords', totalWords >= 1000 ? (totalWords / 1000).toFixed(1) + 'k' : totalWords.toString());
+  setText('statPosts',      totalPosts.toLocaleString());
+  setText('statWords',      totalWords >= 1000 ? (totalWords / 1000).toFixed(1) + 'k' : totalWords.toString());
   setText('statCategories', cats.size.toString());
-  setText('statDays', days.size.toString());
+  setText('statDays',       days.size.toString());
 }
 
+// ─── Enhanced Streak with Motivational Messages ───
 function renderStreak() {
-  const days = allPosts.map(p => dateStr(p.createdAt)).filter(Boolean);
+  const days       = allPosts.map(p => dateStr(p.createdAt)).filter(Boolean);
   const uniqueDays = [...new Set(days)].sort().reverse();
 
   let streak = 0;
-  let check = todayStr();
+  let check  = todayStr();
   for (const d of uniqueDays) {
     if (d === check) { streak++; check = prevDay(check); }
     else break;
@@ -166,34 +172,76 @@ function renderStreak() {
 
   setText('streakCount', streak.toString());
 
+  // Motivational message based on streak
+  const messages = {
+    0: "Start today — day 1 awaits! 💪",
+    1: "You started! Keep going tomorrow 🌱",
+    2: "2 days in — momentum building! 🔥",
+    3: "3-day streak — forming a habit! 🚀",
+    7: "Full week streak — incredible! 🏆",
+  };
+  let msg = "Keep it going!";
+  if (streak === 0) msg = messages[0];
+  else if (streak === 1) msg = messages[1];
+  else if (streak === 2) msg = messages[2];
+  else if (streak === 3) msg = messages[3];
+  else if (streak >= 7 && streak < 14) msg = messages[7];
+  else if (streak >= 14) msg = `${streak}-day mega streak — you're a machine! 🤖`;
+  else msg = `${streak}-day streak — keep pushing! 🔥`;
+
+  setText('streakLabel', msg);
+
   // Last 7 days dots
   const dots = document.getElementById('streakDots');
   dots.innerHTML = '';
   for (let i = 6; i >= 0; i--) {
-    const d = dayOffset(-i);
+    const d      = dayOffset(-i);
     const active = uniqueDays.includes(d);
-    const dot = document.createElement('div');
+    const dot    = document.createElement('div');
     dot.className = 'streak-dot' + (active ? ' active' : '');
-    dot.title = d;
+    dot.title     = d;
     dots.appendChild(dot);
   }
 }
 
 // ─── All Posts Render ─────────────────────────────
 function renderAllPosts() {
-  const grid = document.getElementById('allPostsGrid');
-  const search = (document.getElementById('searchInput')?.value || '').toLowerCase();
+  const grid   = document.getElementById('allPostsGrid');
+  const search = (document.getElementById('searchInput')?.value || '').toLowerCase().trim();
+  const sort   = document.getElementById('sortSelect')?.value || 'newest';
 
-  let posts = allPosts;
-  if (activeCategory !== 'all') posts = posts.filter(p => p.category === activeCategory);
-  if (search) posts = posts.filter(p =>
-    (p.title || '').toLowerCase().includes(search) ||
-    (p.content || '').toLowerCase().includes(search) ||
-    (p.tags || []).some(t => t.toLowerCase().includes(search))
-  );
+  let posts = [...allPosts];
+
+  // Bookmark filter
+  if (activeCategory === 'bookmarks') {
+    posts = posts.filter(p => bookmarks.includes(p.id));
+  } else if (activeCategory !== 'all') {
+    posts = posts.filter(p => p.category === activeCategory);
+  }
+
+  // Search filter
+  if (search) {
+    posts = posts.filter(p =>
+      (p.title   || '').toLowerCase().includes(search) ||
+      (p.content || '').toLowerCase().includes(search) ||
+      (p.tags    || []).some(t => t.toLowerCase().includes(search))
+    );
+  }
+
+  // Sort
+  if (sort === 'oldest') {
+    posts = posts.slice().reverse();
+  } else if (sort === 'words') {
+    posts = posts.slice().sort((a, b) => wordCount(b.content || '') - wordCount(a.content || ''));
+  } else if (sort === 'az') {
+    posts = posts.slice().sort((a, b) => (a.title || '').localeCompare(b.title || ''));
+  }
+  // newest is already default order from Firestore
 
   filteredPosts = posts;
-  grid.innerHTML = posts.length ? posts.map(renderPostCard).join('') : emptyState('🔍', "No posts found", "Try a different search or category.");
+  grid.innerHTML = posts.length
+    ? posts.map(p => renderPostCard(p, search)).join('')
+    : emptyState('🔍', "No posts found", "Try a different search or category.");
 }
 window.filterPosts = () => renderAllPosts();
 
@@ -206,23 +254,40 @@ function setCategory(el, cat) {
 window.setCategory = setCategory;
 
 // ─── Post Card Template ───────────────────────────
-function renderPostCard(post) {
-  const catClass = categoryClass(post.category);
-  const tagsHTML = (post.tags || []).slice(0, 4).map(t => `<span class="tag">#${t}</span>`).join('');
-  const words = wordCount(post.content || '');
-  const readMin = Math.max(1, Math.ceil(words / 200));
+function renderPostCard(post, highlightTerm = '') {
+  const catClass   = categoryClass(post.category);
+  const tagsHTML   = (post.tags || []).slice(0, 4).map(t => `<span class="tag">#${t}</span>`).join('');
+  const words      = wordCount(post.content || '');
+  const readMin    = Math.max(1, Math.ceil(words / 200));
   const difficulty = post.difficulty || 'Intermediate';
-  const diffIcon = { Beginner: '🟢', Intermediate: '🟡', Advanced: '🔴' }[difficulty] || '🟡';
+  const diffIcon   = { Beginner: '🟢', Intermediate: '🟡', Advanced: '🔴' }[difficulty] || '🟡';
   const dateDisplay = formatDate(post.createdAt);
+  const maxWords    = allPosts.reduce((m, p) => Math.max(m, wordCount(p.content || '')), 1);
+  const progressPct = Math.min(100, Math.round((words / maxWords) * 100));
+  const isBookmarked = bookmarks.includes(post.id);
+
+  // Excerpt with optional search highlight
+  let excerpt = post.takeaway
+    ? '💡 ' + escHtml(post.takeaway)
+    : escHtml(stripMd(post.content || '').slice(0, 160)) + '…';
+  if (highlightTerm && highlightTerm.length > 1) {
+    const re = new RegExp(`(${escRegex(highlightTerm)})`, 'gi');
+    excerpt = excerpt.replace(re, '<mark class="search-highlight">$1</mark>');
+  }
 
   return `
   <div class="post-card" onclick="openPost('${post.id}')">
+    <div class="post-progress-bar" style="width:${progressPct}%"></div>
     <div class="post-card-header">
       <span class="post-category ${catClass}">${post.category || 'Other'}</span>
-      <span class="post-date">${dateDisplay}</span>
+      <div style="display:flex;align-items:center;gap:6px;">
+        <button class="bookmark-btn ${isBookmarked ? 'bookmarked' : ''}" title="${isBookmarked ? 'Remove bookmark' : 'Bookmark'}"
+          onclick="event.stopPropagation();toggleBookmark('${post.id}',this)">🔖</button>
+        <span class="post-date">${dateDisplay}</span>
+      </div>
     </div>
     <div class="post-title">${escHtml(post.title || '')}</div>
-    ${post.takeaway ? `<div class="post-excerpt">💡 ${escHtml(post.takeaway)}</div>` : `<div class="post-excerpt">${escHtml(stripMd(post.content || '').slice(0, 160))}…</div>`}
+    <div class="post-excerpt">${excerpt}</div>
     ${tagsHTML ? `<div class="post-tags">${tagsHTML}</div>` : ''}
     <div class="post-card-footer">
       <div class="post-meta">
@@ -235,19 +300,38 @@ function renderPostCard(post) {
   </div>`;
 }
 
+// ─── Bookmark System ──────────────────────────────
+function toggleBookmark(id, btn) {
+  const idx = bookmarks.indexOf(id);
+  if (idx === -1) {
+    bookmarks.push(id);
+    btn.classList.add('bookmarked');
+    showToast('Bookmarked! 🔖', 'success');
+  } else {
+    bookmarks.splice(idx, 1);
+    btn.classList.remove('bookmarked');
+    showToast('Bookmark removed', 'info');
+  }
+  localStorage.setItem('bookmarks', JSON.stringify(bookmarks));
+}
+window.toggleBookmark = toggleBookmark;
+
 // ─── Post Detail ──────────────────────────────────
 function openPost(id) {
   const post = allPosts.find(p => p.id === id);
   if (!post) return;
 
-  const catClass = categoryClass(post.category);
-  const tagsHTML = (post.tags || []).map(t => `<span class="tag">#${t}</span>`).join('');
-  const words = wordCount(post.content || '');
-  const readMin = Math.max(1, Math.ceil(words / 200));
+  const catClass   = categoryClass(post.category);
+  const tagsHTML   = (post.tags || []).map(t => `<span class="tag">#${t}</span>`).join('');
+  const words      = wordCount(post.content || '');
+  const readMin    = Math.max(1, Math.ceil(words / 200));
+  const isBookmarked = bookmarks.includes(id);
 
   document.getElementById('postDetailContent').innerHTML = `
     <div class="post-detail-meta">
       <span class="post-category ${catClass}">${post.category || 'Other'}</span>
+      <button class="bookmark-btn ${isBookmarked ? 'bookmarked' : ''}" title="Bookmark" style="opacity:1;font-size:1.1rem;"
+        onclick="toggleBookmarkDetail('${id}',this)">🔖</button>
     </div>
     <h1 class="post-detail-title">${escHtml(post.title || '')}</h1>
     <div class="post-detail-info">
@@ -261,13 +345,41 @@ function openPost(id) {
     ${tagsHTML ? `<div class="post-tags" style="margin-top:32px;">${tagsHTML}</div>` : ''}
     <div class="post-detail-actions">
       <button class="btn-primary" onclick="editPost('${post.id}')">✏️ Edit Post</button>
-      <button class="btn-danger" onclick="confirmDelete('${post.id}')">🗑️ Delete</button>
+      <button class="btn-danger" onclick="openDeleteModal('${post.id}')">🗑️ Delete</button>
     </div>
   `;
 
   showView('detail');
+  // Inject copy buttons into code blocks
+  injectCopyButtons();
 }
 window.openPost = openPost;
+
+function toggleBookmarkDetail(id, btn) {
+  toggleBookmark(id, btn);
+  // Refresh home/all posts if visible
+}
+window.toggleBookmarkDetail = toggleBookmarkDetail;
+
+// ─── Copy Code Buttons ────────────────────────────
+function injectCopyButtons() {
+  const pres = document.querySelectorAll('.post-detail-content pre');
+  pres.forEach(pre => {
+    if (pre.querySelector('.code-copy-btn')) return; // already added
+    const btn = document.createElement('button');
+    btn.className = 'code-copy-btn';
+    btn.textContent = 'Copy';
+    btn.onclick = () => {
+      const code = pre.querySelector('code')?.innerText || pre.innerText;
+      navigator.clipboard.writeText(code).then(() => {
+        btn.textContent = '✅ Copied!';
+        btn.classList.add('copied');
+        setTimeout(() => { btn.textContent = 'Copy'; btn.classList.remove('copied'); }, 2000);
+      });
+    };
+    pre.appendChild(btn);
+  });
+}
 
 function editPost(id) {
   const post = allPosts.find(p => p.id === id);
@@ -275,31 +387,32 @@ function editPost(id) {
 
   editingPostId = id;
   document.getElementById('editPostId').value = id;
-  document.getElementById('postTitle').value = post.title || '';
-  document.getElementById('postCategory').value = post.category || '';
-  document.getElementById('postTags').value = (post.tags || []).join(', ');
-  document.getElementById('postContent').value = post.content || '';
-  document.getElementById('postTakeaway').value = post.takeaway || '';
-  document.getElementById('postDifficulty').value = post.difficulty || 'Intermediate';
-  document.getElementById('editorTitle').textContent = '✏️ Edit Entry';
+  document.getElementById('postTitle').value       = post.title || '';
+  document.getElementById('postCategory').value    = post.category || '';
+  document.getElementById('postTags').value        = (post.tags || []).join(', ');
+  document.getElementById('postContent').value     = post.content || '';
+  document.getElementById('postTakeaway').value    = post.takeaway || '';
+  document.getElementById('postDifficulty').value  = post.difficulty || 'Intermediate';
+  document.getElementById('editorTitle').textContent    = '✏️ Edit Entry';
   document.getElementById('editorSubtitle').textContent = 'Update your knowledge entry below.';
   document.getElementById('deletePostBtn').style.display = 'inline-flex';
-  document.getElementById('submitPostBtn').textContent = '💾 Update Post';
+  document.getElementById('submitPostBtn').textContent  = '💾 Update Post';
 
   updatePreview(); updateCharCount();
   showView('write');
+  initAutoSave();
 }
 window.editPost = editPost;
 
 // ─── Save Post ────────────────────────────────────
 async function savePost(e) {
   e.preventDefault();
-  const submitBtn = document.getElementById('submitPostBtn');
-  submitBtn.disabled = true;
+  const submitBtn   = document.getElementById('submitPostBtn');
+  submitBtn.disabled  = true;
   submitBtn.textContent = '⏳ Saving…';
 
   const rawTags = document.getElementById('postTags').value;
-  const tags = rawTags.split(',').map(t => t.trim().toLowerCase()).filter(Boolean);
+  const tags    = rawTags.split(',').map(t => t.trim().toLowerCase()).filter(Boolean);
 
   const data = {
     title:      document.getElementById('postTitle').value.trim(),
@@ -317,23 +430,42 @@ async function savePost(e) {
       showToast('Post updated successfully!', 'success');
     } else {
       await createPost(data);
-      showToast('Post saved successfully!', 'success');
+      showToast('Post saved! 🎉', 'success');
     }
 
+    clearDraft();
+    clearAutoSave();
     await loadPosts();
     clearForm();
     showView('home');
   } catch (err) {
     showToast('Error saving post: ' + err.message, 'error');
   } finally {
-    submitBtn.disabled = false;
+    submitBtn.disabled    = false;
     submitBtn.textContent = '💾 Save Post';
   }
 }
 window.savePost = savePost;
 
-async function confirmDelete(id) {
-  if (!confirm('Are you sure you want to delete this post? This cannot be undone.')) return;
+// ─── Custom Delete Modal ──────────────────────────
+function openDeleteModal(id) {
+  deleteTargetId = id;
+  document.getElementById('deleteModal').classList.add('open');
+  document.getElementById('confirmDeleteBtn').onclick = async () => {
+    await performDelete(deleteTargetId);
+    closeDeleteModal();
+  };
+}
+window.openDeleteModal = openDeleteModal;
+
+function closeDeleteModal() {
+  document.getElementById('deleteModal').classList.remove('open');
+  deleteTargetId = null;
+}
+window.closeDeleteModal = closeDeleteModal;
+
+async function performDelete(id) {
+  if (!id) return;
   try {
     await deletePost(id);
     allPosts = allPosts.filter(p => p.id !== id);
@@ -344,39 +476,122 @@ async function confirmDelete(id) {
     showToast('Error deleting post.', 'error');
   }
 }
+
+// Keep old confirmDelete for backward compatibility (edit page delete button)
+async function confirmDelete(id) {
+  openDeleteModal(id);
+}
 window.confirmDelete = confirmDelete;
 
 async function deleteCurrentPost() {
   const id = document.getElementById('editPostId').value;
   if (!id) return;
-  await confirmDelete(id);
+  openDeleteModal(id);
 }
 window.deleteCurrentPost = deleteCurrentPost;
 
-function cancelEdit() { clearForm(); showView('home'); }
+function cancelEdit() { clearDraft(); clearAutoSave(); clearForm(); showView('home'); }
 window.cancelEdit = cancelEdit;
 
 function clearForm() {
-  document.getElementById('postTitle').value = '';
-  document.getElementById('postCategory').value = '';
-  document.getElementById('postTags').value = '';
-  document.getElementById('postContent').value = '';
-  document.getElementById('postTakeaway').value = '';
+  document.getElementById('postTitle').value      = '';
+  document.getElementById('postCategory').value   = '';
+  document.getElementById('postTags').value       = '';
+  document.getElementById('postContent').value    = '';
+  document.getElementById('postTakeaway').value   = '';
   document.getElementById('postDifficulty').value = 'Intermediate';
-  document.getElementById('editPostId').value = '';
+  document.getElementById('editPostId').value     = '';
   editingPostId = null;
   updatePreview(); updateCharCount();
   switchTab('write');
 }
 
+// ─── Auto-Save Draft ──────────────────────────────
+function initAutoSave() {
+  clearAutoSave();
+  autoSaveTimer = setInterval(saveDraft, 10000); // every 10s
+}
+
+function clearAutoSave() {
+  if (autoSaveTimer) { clearInterval(autoSaveTimer); autoSaveTimer = null; }
+}
+
+function saveDraft() {
+  const content = document.getElementById('postContent')?.value;
+  if (!content || !content.trim()) return;
+  const draft = {
+    title:      document.getElementById('postTitle')?.value || '',
+    category:   document.getElementById('postCategory')?.value || '',
+    tags:       document.getElementById('postTags')?.value || '',
+    content,
+    takeaway:   document.getElementById('postTakeaway')?.value || '',
+    difficulty: document.getElementById('postDifficulty')?.value || 'Intermediate',
+    editingId:  editingPostId || '',
+    savedAt:    Date.now(),
+  };
+  localStorage.setItem('draft_post', JSON.stringify(draft));
+  flashAutosave();
+}
+
+function clearDraft() {
+  localStorage.removeItem('draft_post');
+}
+
+function restoreDraftIfAny() {
+  const raw = localStorage.getItem('draft_post');
+  if (!raw) return;
+  try {
+    const draft = JSON.parse(raw);
+    const ageMinutes = (Date.now() - (draft.savedAt || 0)) / 60000;
+    if (ageMinutes > 1440) { clearDraft(); return; } // ignore if >24h old
+    // Quietly pre-fill — user will see it when they open Write view
+    window.__pendingDraft = draft;
+  } catch (e) { clearDraft(); }
+}
+
+function applyPendingDraft() {
+  if (!window.__pendingDraft) return;
+  const draft = window.__pendingDraft;
+  window.__pendingDraft = null;
+  document.getElementById('postTitle').value      = draft.title || '';
+  document.getElementById('postCategory').value   = draft.category || '';
+  document.getElementById('postTags').value       = draft.tags || '';
+  document.getElementById('postContent').value    = draft.content || '';
+  document.getElementById('postTakeaway').value   = draft.takeaway || '';
+  document.getElementById('postDifficulty').value = draft.difficulty || 'Intermediate';
+  updatePreview(); updateCharCount();
+  showToast('📝 Draft restored from last session', 'info');
+}
+
+function flashAutosave() {
+  const el = document.getElementById('autosaveIndicator');
+  if (!el) return;
+  el.classList.add('show');
+  setTimeout(() => el.classList.remove('show'), 2000);
+}
+
+// ─── Ctrl+S to Save ───────────────────────────────
+document.addEventListener('keydown', e => {
+  if ((e.ctrlKey || e.metaKey) && e.key === 's') {
+    const writeView = document.getElementById('viewWrite');
+    if (writeView?.classList.contains('active')) {
+      e.preventDefault();
+      document.querySelector('.editor-form')?.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
+    }
+  }
+});
+
 // ─── Editor Helpers ───────────────────────────────
 function switchTab(tab) {
   document.getElementById('tabWrite').classList.toggle('active', tab === 'write');
   document.getElementById('tabPreview').classList.toggle('active', tab === 'preview');
-  document.getElementById('postContent').style.display = tab === 'write' ? 'block' : 'none';
+  document.getElementById('postContent').style.display   = tab === 'write'   ? 'block' : 'none';
   const preview = document.getElementById('editorPreview');
   preview.classList.toggle('show', tab === 'preview');
   if (tab === 'preview') updatePreview();
+
+  // Apply pending draft when write view becomes active
+  if (tab === 'write') applyPendingDraft();
 }
 window.switchTab = switchTab;
 
@@ -392,7 +607,7 @@ function updateCharCount() {
 window.updateCharCount = updateCharCount;
 
 function insertMd(before, after) {
-  const ta = document.getElementById('postContent');
+  const ta    = document.getElementById('postContent');
   const start = ta.selectionStart, end = ta.selectionEnd;
   const selected = ta.value.slice(start, end);
   ta.value = ta.value.slice(0, start) + before + selected + after + ta.value.slice(end);
@@ -403,10 +618,10 @@ function insertMd(before, after) {
 window.insertMd = insertMd;
 
 function insertMdPrefix(prefix) {
-  const ta = document.getElementById('postContent');
-  const start = ta.selectionStart;
+  const ta        = document.getElementById('postContent');
+  const start     = ta.selectionStart;
   const lineStart = ta.value.lastIndexOf('\n', start - 1) + 1;
-  ta.value = ta.value.slice(0, lineStart) + prefix + ta.value.slice(lineStart);
+  ta.value        = ta.value.slice(0, lineStart) + prefix + ta.value.slice(lineStart);
   ta.selectionStart = ta.selectionEnd = lineStart + prefix.length;
   ta.focus(); updatePreview(); updateCharCount();
 }
@@ -416,22 +631,56 @@ window.insertMdPrefix = insertMdPrefix;
 function renderHeatmap() {
   const grid = document.getElementById('heatmapGrid');
   if (!grid) return;
+
   const dayCounts = {};
   allPosts.forEach(p => {
     const d = dateStr(p.createdAt);
     if (d) dayCounts[d] = (dayCounts[d] || 0) + 1;
   });
 
-  grid.innerHTML = '';
+  // Build month labels
+  const monthLabels = [];
+  let lastMonth = '';
+  const days90 = [];
   for (let i = 89; i >= 0; i--) {
-    const d = dayOffset(-i);
-    const count = dayCounts[d] || 0;
-    const level = count === 0 ? 0 : count === 1 ? 1 : count === 2 ? 2 : count <= 4 ? 3 : 4;
-    const cell = document.createElement('div');
-    cell.className = `heatmap-cell level-${level}`;
-    cell.title = `${d}: ${count} post${count !== 1 ? 's' : ''}`;
-    grid.appendChild(cell);
+    const d     = dayOffset(-i);
+    const month = new Date(d).toLocaleString('en', { month: 'short' });
+    days90.push({ date: d, month });
+    if (month !== lastMonth) { monthLabels.push({ month, idx: 89 - i }); lastMonth = month; }
   }
+
+  // Render month labels row
+  let monthHtml = '<div class="heatmap-months">';
+  let lastIdx = 0;
+  monthLabels.forEach(({ month, idx }) => {
+    const gap = idx - lastIdx;
+    monthHtml += `<div class="heatmap-month-label" style="margin-left:${gap * 18}px">${month}</div>`;
+    lastIdx = idx;
+  });
+  monthHtml += '</div>';
+
+  // Render cells
+  let cellsHtml = '<div class="heatmap-grid" id="heatmapCells">';
+  days90.forEach(({ date }) => {
+    const count = dayCounts[date] || 0;
+    const level = count === 0 ? 0 : count === 1 ? 1 : count === 2 ? 2 : count <= 4 ? 3 : 4;
+    cellsHtml += `<div class="heatmap-cell level-${level}" title="${date}: ${count} post${count !== 1 ? 's' : ''}"></div>`;
+  });
+  cellsHtml += '</div>';
+
+  // Legend
+  const legendHtml = `
+    <div class="heatmap-legend">
+      <span>Less</span>
+      <div class="heatmap-legend-cell" style="background:var(--bg-secondary)"></div>
+      <div class="heatmap-legend-cell" style="background:rgba(0,212,255,0.2)"></div>
+      <div class="heatmap-legend-cell" style="background:rgba(0,212,255,0.5)"></div>
+      <div class="heatmap-legend-cell" style="background:rgba(0,212,255,0.8)"></div>
+      <div class="heatmap-legend-cell" style="background:var(--accent-1);box-shadow:0 0 6px var(--accent-1)"></div>
+      <span>More</span>
+    </div>`;
+
+  grid.innerHTML = monthHtml + cellsHtml + legendHtml;
 }
 
 function renderCategoryBreakdown() {
@@ -454,13 +703,61 @@ function renderCategoryBreakdown() {
   `).join('');
 }
 
-function renderStats2() {
-  renderStats();
-  renderCategoryBreakdown();
+// ─── Typewriter Effect ────────────────────────────
+function startTypewriter() {
+  const el     = document.getElementById('typewriterText');
+  const cursor = document.getElementById('typewriterCursor');
+  if (!el) return;
+
+  const phrases = ['You Conquer Daily', 'Every Day Counts', 'Skills Compound', 'You Level Up'];
+  let phraseIdx = 0, charIdx = 0, deleting = false;
+
+  function tick() {
+    const phrase = phrases[phraseIdx];
+    if (!deleting) {
+      el.textContent = phrase.slice(0, charIdx + 1);
+      charIdx++;
+      if (charIdx === phrase.length) {
+        deleting = true;
+        setTimeout(tick, 2200); // pause before deleting
+        return;
+      }
+      setTimeout(tick, 80);
+    } else {
+      el.textContent = phrase.slice(0, charIdx - 1);
+      charIdx--;
+      if (charIdx === 0) {
+        deleting   = false;
+        phraseIdx  = (phraseIdx + 1) % phrases.length;
+        setTimeout(tick, 400);
+        return;
+      }
+      setTimeout(tick, 45);
+    }
+  }
+  tick();
 }
 
-// Patch showView to also call renderStats2 for stats
-const _origShowView = showView;
+// ─── Mobile Nav Toggle ────────────────────────────
+function toggleMobileNav() {
+  const btn     = document.getElementById('hamburgerBtn');
+  const overlay = document.getElementById('mobileNavOverlay');
+  const drawer  = document.getElementById('mobileNavDrawer');
+  const isOpen  = drawer.classList.contains('open');
+
+  if (isOpen) {
+    drawer.classList.remove('open');
+    overlay.classList.remove('open');
+    btn.classList.remove('open');
+    document.body.style.overflow = '';
+  } else {
+    drawer.classList.add('open');
+    overlay.classList.add('open');
+    btn.classList.add('open');
+    document.body.style.overflow = 'hidden';
+  }
+}
+window.toggleMobileNav = toggleMobileNav;
 
 // ─── Theme Toggle ─────────────────────────────────
 function toggleTheme(forceLight = null) {
@@ -483,6 +780,8 @@ document.addEventListener('click', e => {
   if (!e.target.closest('.dropdown-wrap')) {
     document.getElementById('exportMenu')?.classList.remove('open');
   }
+  // Close delete modal on overlay click
+  if (e.target.id === 'deleteModal') closeDeleteModal();
 });
 
 function exportJSON() {
@@ -509,8 +808,8 @@ function exportMarkdown() {
 window.exportMarkdown = exportMarkdown;
 
 function downloadFile(name, content, type) {
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([content], { type }));
+  const a  = document.createElement('a');
+  a.href   = URL.createObjectURL(new Blob([content], { type }));
   a.download = name; a.click();
 }
 
@@ -519,38 +818,25 @@ function parseMarkdown(md) {
   if (!md) return '';
   let html = escHtml(md);
 
-  // Code blocks
   html = html.replace(/```(\w*)\n?([\s\S]*?)```/g, (_, lang, code) =>
     `<pre><code>${code.trim()}</code></pre>`);
 
-  // Headings
   html = html.replace(/^### (.+)$/gm, '<h3>$1</h3>');
-  html = html.replace(/^## (.+)$/gm, '<h2>$1</h2>');
-  html = html.replace(/^# (.+)$/gm, '<h1>$1</h1>');
+  html = html.replace(/^## (.+)$/gm,  '<h2>$1</h2>');
+  html = html.replace(/^# (.+)$/gm,   '<h1>$1</h1>');
 
-  // Bold, italic, inline code
   html = html.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
-  html = html.replace(/\*(.+?)\*/g, '<em>$1</em>');
-  html = html.replace(/`([^`]+)`/g, '<code>$1</code>');
+  html = html.replace(/\*(.+?)\*/g,     '<em>$1</em>');
+  html = html.replace(/`([^`]+)`/g,     '<code>$1</code>');
 
-  // Blockquotes
   html = html.replace(/^&gt; (.+)$/gm, '<blockquote>$1</blockquote>');
-
-  // Links
   html = html.replace(/\[(.+?)\]\((.+?)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
-
-  // HR
   html = html.replace(/^---$/gm, '<hr>');
-
-  // Lists
   html = html.replace(/^\- (.+)$/gm, '<li>$1</li>');
   html = html.replace(/(<li>.*<\/li>)/gs, '<ul>$1</ul>');
   html = html.replace(/<\/ul>\s*<ul>/g, '');
-
-  // Numbered lists
   html = html.replace(/^\d+\. (.+)$/gm, '<li>$1</li>');
 
-  // Paragraphs (double newline → <p>)
   html = html.split(/\n{2,}/).map(block => {
     block = block.trim();
     if (!block) return '';
@@ -568,8 +854,12 @@ function escHtml(s) {
     .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
+function escRegex(s) {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
 function stripMd(s) {
-  return s.replace(/```[\s\S]*?```/g, '').replace(/[#*`_\[\]()>!-]/g, '').replace(/\n/g, ' ').trim();
+  return s.replace(/```[\s\S]*?```/g, '').replace(/[#*`_\[\]()\-!>]/g, '').replace(/\n/g, ' ').trim();
 }
 
 function wordCount(s) {
@@ -619,16 +909,16 @@ function emptyState(icon, title, msg) {
 
 function categoryClass(cat) {
   const map = {
-    'Network Security': 'cat-network',
-    'Malware Analysis': 'cat-malware',
-    'Web Security': 'cat-web',
-    'Cryptography': 'cat-cryptography',
-    'OSINT': 'cat-osint',
+    'Network Security':  'cat-network',
+    'Malware Analysis':  'cat-malware',
+    'Web Security':      'cat-web',
+    'Cryptography':      'cat-cryptography',
+    'OSINT':             'cat-osint',
     'Digital Forensics': 'cat-forensics',
-    'Tools & Setup': 'cat-tools',
-    'CTF': 'cat-ctf',
-    'Linux & OS': 'cat-linux',
-    'Other': 'cat-other',
+    'Tools & Setup':     'cat-tools',
+    'CTF':               'cat-ctf',
+    'Linux & OS':        'cat-linux',
+    'Other':             'cat-other',
   };
   return map[cat] || 'cat-other';
 }
@@ -648,19 +938,10 @@ function showToast(msg, type = 'info') {
   setTimeout(() => toast.remove(), 3500);
 }
 
-// Override showView to hook stats
-const origShowView2 = window.showView;
-window.showView = function(name) {
-  origShowView2(name);
-  if (name === 'stats') renderStats2();
-};
-
 // ─── Boot ─────────────────────────────────────────
 window.addEventListener('load', () => {
-  // Footer year
   const yr = document.getElementById('footerYear');
   if (yr) yr.textContent = '© ' + new Date().getFullYear();
 
-  // Wait for Firebase module to load
   setTimeout(tryAutoConnect, 300);
 });

@@ -857,3 +857,242 @@ body.light .bg-grid {
 @media (max-width: 600px) {
   .footer-inner { flex-direction: column; text-align: center; }
 }
+
+/* ─── Typewriter Cursor ──────────────────────────── */
+.typewriter-cursor {
+  display: inline-block;
+  background: var(--grad-main);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+  font-weight: 900;
+  animation: cursorBlink 0.75s step-end infinite;
+  margin-left: 2px;
+}
+
+@keyframes cursorBlink {
+  0%, 100% { opacity: 1; }
+  50%       { opacity: 0; }
+}
+
+/* ─── Glassmorphism Stat Cards ───────────────────── */
+.stat-card {
+  backdrop-filter: blur(0px);
+  transition: var(--transition), backdrop-filter 0.3s ease;
+}
+.stat-card:hover {
+  backdrop-filter: blur(12px);
+  background: var(--bg-glass);
+}
+
+/* ─── Hamburger Menu ─────────────────────────────── */
+.hamburger {
+  display: none;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 5px;
+  width: 38px; height: 38px;
+  background: none; border: 1px solid var(--border);
+  border-radius: var(--radius-sm); cursor: pointer;
+  padding: 6px; transition: var(--transition);
+}
+.hamburger:hover { border-color: var(--border-hover); background: var(--grad-card); }
+.hamburger span {
+  display: block;
+  width: 18px; height: 2px;
+  background: var(--text-secondary);
+  border-radius: 2px;
+  transition: var(--transition);
+}
+.hamburger.open span:nth-child(1) { transform: translateY(7px) rotate(45deg); }
+.hamburger.open span:nth-child(2) { opacity: 0; }
+.hamburger.open span:nth-child(3) { transform: translateY(-7px) rotate(-45deg); }
+
+/* ─── Mobile Nav Drawer ──────────────────────────── */
+.mobile-nav-overlay {
+  display: none;
+  position: fixed; inset: 0; z-index: 150;
+  background: rgba(0,0,0,0.6);
+  backdrop-filter: blur(4px);
+}
+.mobile-nav-overlay.open { display: block; animation: fadeIn 0.2s ease; }
+
+.mobile-nav-drawer {
+  position: fixed; top: 0; right: -280px;
+  width: 260px; height: 100vh;
+  z-index: 160;
+  background: var(--bg-card);
+  border-left: 1px solid var(--border);
+  padding: 20px;
+  display: flex; flex-direction: column; gap: 8px;
+  transition: right 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+  box-shadow: -8px 0 40px rgba(0,0,0,0.4);
+}
+.mobile-nav-drawer.open { right: 0; }
+
+.mobile-nav-header {
+  display: flex; align-items: center; justify-content: space-between;
+  margin-bottom: 16px; padding-bottom: 16px;
+  border-bottom: 1px solid var(--border);
+}
+.mobile-nav-close {
+  background: none; border: 1px solid var(--border);
+  color: var(--text-muted); cursor: pointer;
+  width: 32px; height: 32px; border-radius: var(--radius-sm);
+  font-size: 1rem; transition: var(--transition);
+  display: grid; place-items: center;
+}
+.mobile-nav-close:hover { color: var(--text-primary); border-color: var(--border-hover); }
+
+.mobile-nav-btn {
+  display: flex; align-items: center; gap: 10px;
+  width: 100%; background: none; border: none; cursor: pointer;
+  color: var(--text-secondary); font-family: 'Inter', sans-serif;
+  font-size: 0.95rem; font-weight: 500;
+  padding: 12px 14px; border-radius: var(--radius-sm);
+  transition: var(--transition); text-align: left;
+}
+.mobile-nav-btn:hover {
+  background: var(--grad-card);
+  color: var(--text-primary);
+  border: 1px solid var(--border-hover);
+}
+
+@media (max-width: 768px) {
+  .hamburger { display: flex; }
+  .nav-links  { display: none !important; }
+  .nav-new-post-btn { display: none; }
+}
+
+/* ─── Copy Code Button ───────────────────────────── */
+.code-copy-btn {
+  position: absolute; top: 10px; right: 10px;
+  background: rgba(0,212,255,0.1);
+  border: 1px solid rgba(0,212,255,0.25);
+  color: var(--accent-1); cursor: pointer;
+  font-size: 0.72rem; font-weight: 600;
+  font-family: 'Inter', sans-serif;
+  padding: 4px 10px; border-radius: 6px;
+  transition: var(--transition); opacity: 0;
+}
+.post-detail-content pre:hover .code-copy-btn { opacity: 1; }
+.code-copy-btn:hover { background: rgba(0,212,255,0.2); }
+.code-copy-btn.copied { color: var(--accent-3); border-color: rgba(16,185,129,0.4); }
+
+/* ─── Custom Delete Modal ────────────────────────── */
+.modal-overlay {
+  display: none;
+  position: fixed; inset: 0; z-index: 250;
+  background: rgba(0,0,0,0.7);
+  backdrop-filter: blur(6px);
+  align-items: center; justify-content: center;
+  padding: 24px;
+}
+.modal-overlay.open { display: flex; animation: fadeIn 0.2s ease; }
+
+.modal-card {
+  background: var(--bg-card);
+  border: 1px solid rgba(239,68,68,0.3);
+  border-radius: var(--radius-xl);
+  padding: 40px 36px;
+  max-width: 420px; width: 100%;
+  text-align: center;
+  animation: slideUp 0.25s cubic-bezier(0.4,0,0.2,1);
+  box-shadow: 0 20px 60px rgba(239,68,68,0.15), var(--shadow-md);
+}
+
+@keyframes slideUp {
+  from { opacity: 0; transform: translateY(20px) scale(0.96); }
+  to   { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.modal-icon { font-size: 2.5rem; margin-bottom: 16px; }
+.modal-title { font-size: 1.4rem; font-weight: 800; margin-bottom: 12px; }
+.modal-body {
+  color: var(--text-secondary); font-size: 0.9rem;
+  line-height: 1.6; margin-bottom: 28px;
+}
+.modal-body strong { color: var(--accent-danger); }
+.modal-actions { display: flex; gap: 12px; justify-content: center; }
+.modal-actions .btn-danger { padding: 11px 24px; }
+.modal-actions .btn-secondary { padding: 11px 24px; }
+
+/* ─── Auto-save Indicator ────────────────────────── */
+.autosave-indicator {
+  position: fixed; bottom: 80px; right: 24px;
+  background: var(--bg-card);
+  border: 1px solid rgba(16,185,129,0.4);
+  color: var(--accent-3);
+  border-radius: var(--radius-sm); padding: 8px 14px;
+  font-size: 0.78rem; font-weight: 600;
+  font-family: var(--font-mono);
+  z-index: 200; opacity: 0;
+  transition: opacity 0.4s ease;
+  pointer-events: none;
+}
+.autosave-indicator.show { opacity: 1; }
+
+/* ─── Sort Select ────────────────────────────────── */
+.sort-select {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 9px 14px;
+  color: var(--text-secondary);
+  font-family: 'Inter', sans-serif;
+  font-size: 0.82rem; font-weight: 500;
+  outline: none; cursor: pointer;
+  transition: var(--transition);
+  appearance: none;
+}
+.sort-select:hover, .sort-select:focus {
+  border-color: var(--border-hover);
+  color: var(--text-primary);
+}
+.sort-select option { background: #111827; }
+
+/* ─── Reading Progress Bar ───────────────────────── */
+.post-progress-bar {
+  position: absolute; bottom: 0; left: 0;
+  height: 3px;
+  background: var(--grad-main);
+  border-radius: 0 0 0 var(--radius-lg);
+  transition: width 0s;
+  opacity: 0.7;
+}
+
+/* ─── Bookmark Button on Card ────────────────────── */
+.bookmark-btn {
+  background: none; border: none; cursor: pointer;
+  font-size: 1rem; line-height: 1; padding: 2px 4px;
+  opacity: 0.4; transition: var(--transition);
+  color: var(--text-secondary);
+}
+.bookmark-btn:hover, .bookmark-btn.bookmarked { opacity: 1; color: var(--accent-warn); }
+
+/* ─── Heatmap Legend & Labels ────────────────────── */
+.heatmap-legend {
+  display: flex; align-items: center; gap: 6px;
+  margin-top: 12px; font-size: 0.72rem; color: var(--text-muted);
+}
+.heatmap-legend-cell {
+  width: 12px; height: 12px; border-radius: 2px;
+}
+.heatmap-months {
+  display: flex; gap: 0; margin-bottom: 4px;
+  font-size: 0.7rem; color: var(--text-muted);
+  font-family: var(--font-mono);
+}
+.heatmap-month-label {
+  min-width: 36px; text-align: left;
+}
+
+/* ─── Search Highlight ───────────────────────────── */
+.search-highlight {
+  background: rgba(245,158,11,0.25);
+  color: var(--accent-warn);
+  border-radius: 2px; padding: 0 2px;
+  font-weight: 600;
+}
+
