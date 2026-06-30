@@ -82,6 +82,7 @@
         <button class="nav-btn active" id="navHome" onclick="showView('home')">🏠 Home</button>
         <button class="nav-btn" id="navPosts" onclick="showView('posts')">📋 All Posts</button>
         <button class="nav-btn" id="navStats" onclick="showView('stats')">📊 Stats</button>
+        <button class="nav-btn" id="navStegano" onclick="showView('stegano')">🕵️ Stegano</button>
       </div>
 
       <div class="nav-actions">
@@ -112,6 +113,7 @@
     <button class="mobile-nav-btn" onclick="showView('home');toggleMobileNav()">🏠 Home</button>
     <button class="mobile-nav-btn" onclick="showView('posts');toggleMobileNav()">📋 All Posts</button>
     <button class="mobile-nav-btn" onclick="showView('stats');toggleMobileNav()">📊 Stats</button>
+    <button class="mobile-nav-btn" id="mobileNavStegano" onclick="showView('stegano');toggleMobileNav()">🕵️ Stegano</button>
     <button class="mobile-nav-btn" id="mobileNavNewPost" onclick="showView('write');toggleMobileNav()">✍️ New Post</button>
   </div>
 
@@ -333,6 +335,129 @@ sqlmap -u 'http://target.com/page?id=1'
           <button type="submit" class="btn-primary" id="submitPostBtn">💾 Save Post</button>
         </div>
       </form>
+    </div>
+  </div>
+
+  <!-- ════ STEGANO VIEW ════ -->
+  <div class="view" id="viewStegano">
+    <div class="container" style="padding-top:48px;padding-bottom:80px;max-width:960px;">
+      <div class="editor-header" style="margin-bottom:32px;">
+        <h2 style="font-size:1.6rem;font-weight:800;">🕵️ Steganography Sandbox</h2>
+        <p style="color:var(--text-secondary);margin-top:4px;">Hide secret messages in image pixels using LSB steganography, or extract messages from encoded PNGs.</p>
+      </div>
+
+      <!-- Stegano Sub-Tabs -->
+      <div class="editor-tabs" style="margin-bottom:24px;">
+        <button type="button" class="editor-tab active" id="tabSteganoEncode" onclick="switchSteganoTab('encode')">✏️ Hide Message (Encode)</button>
+        <button type="button" class="editor-tab" id="tabSteganoDecode" onclick="switchSteganoTab('decode')">🔍 Extract Message (Decode)</button>
+      </div>
+
+      <!-- Encode Panel -->
+      <div class="stegano-panel" id="panelSteganoEncode">
+        <div class="stegano-grid">
+          
+          <!-- Image upload and preview -->
+          <div class="form-group">
+            <label>1. Upload Carrier Image</label>
+            <div class="stegano-dropzone" id="steganoEncodeDropzone" onclick="document.getElementById('steganoEncodeInput').click()">
+              <div class="stegano-dropzone-inner">
+                <span class="stegano-dropzone-icon">🖼️</span>
+                <p>Drag &amp; drop image here or <span style="color:var(--accent-1);text-decoration:underline;cursor:pointer;">browse</span></p>
+                <span style="font-size:0.75rem;color:var(--text-muted);">Supports PNG, JPG, JPEG</span>
+              </div>
+              <input type="file" id="steganoEncodeInput" accept="image/*" style="display:none;" onchange="handleSteganoEncodeFile(this.files[0])" />
+            </div>
+
+            <!-- Preview details -->
+            <div class="stegano-preview-container" id="steganoEncodePreviewContainer" style="display:none;margin-top:16px;">
+              <div class="stat-card" style="text-align:left;display:flex;gap:16px;align-items:center;padding:16px;">
+                <img id="steganoEncodePreviewImg" src="" style="max-width:80px;max-height:80px;border-radius:var(--radius-sm);object-fit:cover;border:1px solid var(--border);" />
+                <div style="flex:1;overflow:hidden;">
+                  <div id="steganoEncodeFileName" style="font-size:0.875rem;font-weight:600;color:var(--text-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">image.png</div>
+                  <div id="steganoEncodeFileSize" style="font-size:0.75rem;color:var(--text-muted);font-family:var(--font-mono);">0 KB</div>
+                  <div id="steganoEncodeDimensions" style="font-size:0.75rem;color:var(--text-secondary);">0 x 0 px</div>
+                  <div id="steganoEncodeCapacity" style="font-size:0.75rem;color:var(--accent-3);font-weight:600;">Max Capacity: 0 chars</div>
+                </div>
+                <button type="button" class="btn-icon" style="width:32px;height:32px;border-radius:50%;border-color:rgba(239,68,68,0.2);color:var(--accent-danger);" onclick="clearSteganoEncode()">✕</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Secret text entry -->
+          <div style="display:flex;flex-direction:column;gap:20px;">
+            <div class="form-group">
+              <label>2. Enter Secret Message</label>
+              <textarea class="form-input" id="steganoSecretMessage" placeholder="Type the secret message you want to hide in the image..." style="min-height:160px;resize:vertical;" oninput="updateSteganoMessageLen()"></textarea>
+              <div style="display:flex;justify-content:space-between;font-size:0.75rem;color:var(--text-muted);font-family:var(--font-mono);margin-top:4px;">
+                <span id="steganoMessageLen">0 chars</span>
+                <span id="steganoCapacityStatus"></span>
+              </div>
+            </div>
+
+            <!-- Warning and Actions -->
+            <div style="background:rgba(245,158,11,0.06);border:1px solid rgba(245,158,11,0.25);border-radius:var(--radius-md);padding:14px 18px;color:var(--text-secondary);font-size:0.8rem;line-height:1.5;">
+              <strong style="color:var(--accent-warn);">⚠️ Lossless Compression Required:</strong>
+              The output image must be saved as a Lossless <strong>PNG</strong>. Uploading this image to platforms that re-encode or compress images (like resizing or JPEG conversion) will destroy the secret data.
+            </div>
+
+            <button type="button" class="btn-primary" style="justify-content:center;padding:12px;font-size:0.95rem;" onclick="processSteganoEncode()">
+              ⚡ Encode &amp; Download PNG
+            </button>
+          </div>
+
+        </div>
+      </div>
+
+      <!-- Decode Panel -->
+      <div class="stegano-panel" id="panelSteganoDecode" style="display:none;">
+        <div class="stegano-grid">
+          
+          <!-- Image upload and preview -->
+          <div class="form-group">
+            <label>1. Upload Encoded Image (PNG)</label>
+            <div class="stegano-dropzone" id="steganoDecodeDropzone" onclick="document.getElementById('steganoDecodeInput').click()">
+              <div class="stegano-dropzone-inner">
+                <span class="stegano-dropzone-icon">🔍</span>
+                <p>Drag &amp; drop encoded PNG here or <span style="color:var(--accent-1);text-decoration:underline;cursor:pointer;">browse</span></p>
+                <span style="font-size:0.75rem;color:var(--text-muted);">Must be a lossless PNG</span>
+              </div>
+              <input type="file" id="steganoDecodeInput" accept="image/png" style="display:none;" onchange="handleSteganoDecodeFile(this.files[0])" />
+            </div>
+
+            <!-- Preview details -->
+            <div class="stegano-preview-container" id="steganoDecodePreviewContainer" style="display:none;margin-top:16px;">
+              <div class="stat-card" style="text-align:left;display:flex;gap:16px;align-items:center;padding:16px;">
+                <img id="steganoDecodePreviewImg" src="" style="max-width:80px;max-height:80px;border-radius:var(--radius-sm);object-fit:cover;border:1px solid var(--border);" />
+                <div style="flex:1;overflow:hidden;">
+                  <div id="steganoDecodeFileName" style="font-size:0.875rem;font-weight:600;color:var(--text-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">encoded.png</div>
+                  <div id="steganoDecodeFileSize" style="font-size:0.75rem;color:var(--text-muted);font-family:var(--font-mono);">0 KB</div>
+                  <div id="steganoDecodeDimensions" style="font-size:0.75rem;color:var(--text-secondary);">0 x 0 px</div>
+                </div>
+                <button type="button" class="btn-icon" style="width:32px;height:32px;border-radius:50%;border-color:rgba(239,68,68,0.2);color:var(--accent-danger);" onclick="clearSteganoDecode()">✕</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Secret text output -->
+          <div style="display:flex;flex-direction:column;gap:20px;">
+            <div class="form-group">
+              <label>2. Extracted Message</label>
+              <textarea class="form-input" id="steganoDecodedOutput" readonly placeholder="The decoded secret message will appear here..." style="min-height:160px;resize:vertical;background:rgba(8,11,20,0.4);border-color:var(--border);font-family:var(--font-mono);font-size:0.875rem;color:var(--accent-1);"></textarea>
+            </div>
+
+            <div style="display:flex;gap:12px;">
+              <button type="button" class="btn-secondary" style="flex:1;justify-content:center;" onclick="copySteganoDecoded()">
+                📋 Copy Message
+              </button>
+              <button type="button" class="btn-primary" style="flex:2;justify-content:center;padding:12px;" onclick="processSteganoDecode()">
+                🔍 Extract Secret Message
+              </button>
+            </div>
+          </div>
+
+        </div>
+      </div>
+
     </div>
   </div>
 

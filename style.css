@@ -1096,3 +1096,78 @@ body.light .bg-grid {
   font-weight: 600;
 }
 
+/* ─── Steganography Sandbox ──────────────────────── */
+.stegano-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 24px;
+  align-items: start;
+}
+
+@media (max-width: 768px) {
+  .stegano-grid {
+    grid-template-columns: 1fr;
+    gap: 20px;
+  }
+}
+
+.stegano-panel {
+  animation: fadeIn 0.3s ease-in-out;
+}
+
+.stegano-dropzone {
+  border: 2px dashed var(--border);
+  border-radius: var(--radius-md);
+  padding: 40px 20px;
+  text-align: center;
+  cursor: pointer;
+  background: var(--bg-card);
+  transition: var(--transition);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 180px;
+}
+
+.stegano-dropzone:hover,
+.stegano-dropzone.drag-over {
+  border-color: var(--accent-1);
+  box-shadow: var(--shadow-glow);
+  background: rgba(0, 212, 255, 0.04);
+}
+
+.stegano-dropzone-inner {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: center;
+}
+
+.stegano-dropzone-inner p {
+  font-size: 0.9rem;
+  color: var(--text-secondary);
+  margin: 4px 0 0;
+}
+
+.stegano-dropzone-icon {
+  font-size: 2.5rem;
+  line-height: 1;
+}
+
+.stegano-preview-container {
+  animation: fadeIn 0.25s ease;
+}
+
+.stegano-preview-container img {
+  border-radius: var(--radius-sm);
+  object-fit: cover;
+  border: 1px solid var(--border);
+  transition: var(--transition);
+}
+
+.stegano-preview-container img:hover {
+  transform: scale(1.05);
+  border-color: var(--accent-1);
+}
+
+

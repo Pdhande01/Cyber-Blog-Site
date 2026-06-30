@@ -159,7 +159,7 @@ function showView(name) {
 
   document.getElementById('view' + capitalize(name)).classList.add('active');
 
-  const navMap = { home: 'navHome', posts: 'navPosts', stats: 'navStats' };
+  const navMap = { home: 'navHome', posts: 'navPosts', stats: 'navStats', stegano: 'navStegano' };
   if (navMap[name]) document.getElementById(navMap[name]).classList.add('active');
 
   if (name !== 'detail') lastView = name;
@@ -992,10 +992,348 @@ function showToast(msg, type = 'info') {
   setTimeout(() => toast.remove(), 3500);
 }
 
+// ─── Steganography Sandbox ─────────────────────────
+let steganoEncodeFile = null;
+let steganoDecodeFile = null;
+let steganoEncodeImgData = null;
+let steganoDecodeImgData = null;
+
+function switchSteganoTab(tab) {
+  document.getElementById('tabSteganoEncode').classList.toggle('active', tab === 'encode');
+  document.getElementById('tabSteganoDecode').classList.toggle('active', tab === 'decode');
+  document.getElementById('panelSteganoEncode').style.display = tab === 'encode' ? 'block' : 'none';
+  document.getElementById('panelSteganoDecode').style.display = tab === 'decode' ? 'block' : 'none';
+}
+window.switchSteganoTab = switchSteganoTab;
+
+function encodeLSB(imageData, text) {
+  const data = imageData.data;
+  const encoder = new TextEncoder();
+  const textBytes = encoder.encode(text);
+  
+  const bits = [];
+  for (let i = 0; i <= textBytes.length; i++) {
+    const byte = (i === textBytes.length) ? 0 : textBytes[i];
+    for (let bitShift = 7; bitShift >= 0; bitShift--) {
+      bits.push((byte >> bitShift) & 1);
+    }
+  }
+
+  if (bits.length > (data.length / 4) * 3) {
+    throw new Error('Image is too small to contain this message!');
+  }
+
+  let bitIdx = 0;
+  for (let i = 0; i < data.length; i += 4) {
+    for (let channel = 0; channel < 3; channel++) {
+      if (bitIdx < bits.length) {
+        data[i + channel] = (data[i + channel] & 0xFE) | bits[bitIdx];
+        bitIdx++;
+      } else {
+        break;
+      }
+    }
+    if (bitIdx >= bits.length) break;
+  }
+}
+
+function decodeLSB(imageData) {
+  const data = imageData.data;
+  const bytes = [];
+  let currentByte = 0;
+  let bitCount = 0;
+
+  for (let i = 0; i < data.length; i += 4) {
+    for (let channel = 0; channel < 3; channel++) {
+      const bit = data[i + channel] & 1;
+      currentByte = (currentByte << 1) | bit;
+      bitCount++;
+
+      if (bitCount === 8) {
+        if (currentByte === 0) {
+          return new TextDecoder().decode(new Uint8Array(bytes));
+        }
+        bytes.push(currentByte);
+        currentByte = 0;
+        bitCount = 0;
+      }
+    }
+  }
+  
+  try {
+    return new TextDecoder().decode(new Uint8Array(bytes));
+  } catch (e) {
+    return "Error: Could not decode message. The image might not contain a hidden message or it might be corrupted.";
+  }
+}
+
+function initSteganoDragAndDrop() {
+  const encodeZone = document.getElementById('steganoEncodeDropzone');
+  const decodeZone = document.getElementById('steganoDecodeDropzone');
+
+  if (encodeZone) {
+    ['dragenter', 'dragover'].forEach(eventName => {
+      encodeZone.addEventListener(eventName, (e) => {
+        e.preventDefault();
+        encodeZone.classList.add('drag-over');
+      }, false);
+    });
+
+    ['dragleave', 'drop'].forEach(eventName => {
+      encodeZone.addEventListener(eventName, (e) => {
+        e.preventDefault();
+        encodeZone.classList.remove('drag-over');
+      }, false);
+    });
+
+    encodeZone.addEventListener('drop', (e) => {
+      const dt = e.dataTransfer;
+      const files = dt.files;
+      if (files.length) handleSteganoEncodeFile(files[0]);
+    }, false);
+  }
+
+  if (decodeZone) {
+    ['dragenter', 'dragover'].forEach(eventName => {
+      decodeZone.addEventListener(eventName, (e) => {
+        e.preventDefault();
+        decodeZone.classList.add('drag-over');
+      }, false);
+    });
+
+    ['dragleave', 'drop'].forEach(eventName => {
+      decodeZone.addEventListener(eventName, (e) => {
+        e.preventDefault();
+        decodeZone.classList.remove('drag-over');
+      }, false);
+    });
+
+    decodeZone.addEventListener('drop', (e) => {
+      const dt = e.dataTransfer;
+      const files = dt.files;
+      if (files.length) handleSteganoDecodeFile(files[0]);
+    }, false);
+  }
+}
+
+function handleSteganoEncodeFile(file) {
+  if (!file) return;
+  if (!file.type.startsWith('image/')) {
+    showToast('Please upload an image file.', 'error');
+    return;
+  }
+
+  steganoEncodeFile = file;
+  
+  document.getElementById('steganoEncodeFileName').textContent = file.name;
+  document.getElementById('steganoEncodeFileSize').textContent = formatBytes(file.size);
+
+  const reader = new FileReader();
+  reader.onload = function(e) {
+    const img = new Image();
+    img.onload = function() {
+      const capBytes = Math.floor((img.width * img.height * 3) / 8) - 1;
+      
+      document.getElementById('steganoEncodeDimensions').textContent = `${img.width} × ${img.height} px`;
+      document.getElementById('steganoEncodeCapacity').textContent = `Max Capacity: ${capBytes.toLocaleString()} chars`;
+      
+      document.getElementById('steganoEncodePreviewImg').src = e.target.result;
+      document.getElementById('steganoEncodePreviewContainer').style.display = 'block';
+      
+      steganoEncodeImgData = { img, capBytes };
+      updateSteganoMessageLen();
+    };
+    img.src = e.target.result;
+  };
+  reader.readAsDataURL(file);
+}
+window.handleSteganoEncodeFile = handleSteganoEncodeFile;
+
+function clearSteganoEncode() {
+  steganoEncodeFile = null;
+  steganoEncodeImgData = null;
+  document.getElementById('steganoEncodeInput').value = '';
+  document.getElementById('steganoEncodePreviewContainer').style.display = 'none';
+  document.getElementById('steganoEncodePreviewImg').src = '';
+  updateSteganoMessageLen();
+}
+window.clearSteganoEncode = clearSteganoEncode;
+
+function updateSteganoMessageLen() {
+  const msg = document.getElementById('steganoSecretMessage').value;
+  const len = new TextEncoder().encode(msg).length;
+  document.getElementById('steganoMessageLen').textContent = `${len} bytes / chars`;
+
+  const status = document.getElementById('steganoCapacityStatus');
+  if (steganoEncodeImgData) {
+    const cap = steganoEncodeImgData.capBytes;
+    if (len > cap) {
+      status.textContent = '⚠️ Message is too long!';
+      status.style.color = 'var(--accent-danger)';
+    } else {
+      status.textContent = `${cap - len} bytes remaining`;
+      status.style.color = 'var(--text-muted)';
+    }
+  } else {
+    status.textContent = 'Upload an image to see capacity';
+    status.style.color = 'var(--text-muted)';
+  }
+}
+window.updateSteganoMessageLen = updateSteganoMessageLen;
+
+async function processSteganoEncode() {
+  if (!steganoEncodeFile || !steganoEncodeImgData) {
+    showToast('Please upload a carrier image first.', 'error');
+    return;
+  }
+
+  const secretMessage = document.getElementById('steganoSecretMessage').value.trim();
+  if (!secretMessage) {
+    showToast('Please enter a secret message to hide.', 'error');
+    return;
+  }
+
+  const msgBytes = new TextEncoder().encode(secretMessage).length;
+  if (msgBytes > steganoEncodeImgData.capBytes) {
+    showToast('The secret message is too long for the selected image.', 'error');
+    return;
+  }
+
+  showToast('Encoding message...', 'info');
+
+  setTimeout(() => {
+    try {
+      const { img } = steganoEncodeImgData;
+      const canvas = document.createElement('canvas');
+      canvas.width = img.width;
+      canvas.height = img.height;
+      
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(img, 0, 0);
+      
+      const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      encodeLSB(imgData, secretMessage);
+      ctx.putImageData(imgData, 0, 0);
+
+      const dataUrl = canvas.toDataURL('image/png');
+      const filename = steganoEncodeFile.name.replace(/\.[^/.]+$/, "") + '_encoded.png';
+      
+      const a = document.createElement('a');
+      a.href = dataUrl;
+      a.download = filename;
+      a.click();
+
+      showToast('Encoded PNG downloaded successfully! 🔐', 'success');
+    } catch (err) {
+      showToast('Error during encoding: ' + err.message, 'error');
+    }
+  }, 100);
+}
+window.processSteganoEncode = processSteganoEncode;
+
+function handleSteganoDecodeFile(file) {
+  if (!file) return;
+  if (file.type !== 'image/png' && !file.name.endsWith('.png')) {
+    showToast('Please upload a lossless PNG image. JPEGs compress pixels and destroy the hidden data.', 'error');
+    return;
+  }
+
+  steganoDecodeFile = file;
+
+  document.getElementById('steganoDecodeFileName').textContent = file.name;
+  document.getElementById('steganoDecodeFileSize').textContent = formatBytes(file.size);
+
+  const reader = new FileReader();
+  reader.onload = function(e) {
+    const img = new Image();
+    img.onload = function() {
+      document.getElementById('steganoDecodeDimensions').textContent = `${img.width} × ${img.height} px`;
+      document.getElementById('steganoDecodePreviewImg').src = e.target.result;
+      document.getElementById('steganoDecodePreviewContainer').style.display = 'block';
+      
+      steganoDecodeImgData = { img };
+    };
+    img.src = e.target.result;
+  };
+  reader.readAsDataURL(file);
+}
+window.handleSteganoDecodeFile = handleSteganoDecodeFile;
+
+function clearSteganoDecode() {
+  steganoDecodeFile = null;
+  steganoDecodeImgData = null;
+  document.getElementById('steganoDecodeInput').value = '';
+  document.getElementById('steganoDecodePreviewContainer').style.display = 'none';
+  document.getElementById('steganoDecodePreviewImg').src = '';
+  document.getElementById('steganoDecodedOutput').value = '';
+}
+window.clearSteganoDecode = clearSteganoDecode;
+
+async function processSteganoDecode() {
+  if (!steganoDecodeFile || !steganoDecodeImgData) {
+    showToast('Please upload an encoded PNG image first.', 'error');
+    return;
+  }
+
+  showToast('Extracting hidden message...', 'info');
+
+  setTimeout(() => {
+    try {
+      const { img } = steganoDecodeImgData;
+      const canvas = document.createElement('canvas');
+      canvas.width = img.width;
+      canvas.height = img.height;
+
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(img, 0, 0);
+
+      const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      const decodedText = decodeLSB(imgData);
+
+      const outputArea = document.getElementById('steganoDecodedOutput');
+      if (decodedText && decodedText.trim()) {
+        outputArea.value = decodedText;
+        showToast('Secret message extracted! 🔎', 'success');
+      } else {
+        outputArea.value = 'No hidden message detected, or message could not be decoded. Make sure you upload an uncompressed, original encoded PNG.';
+        showToast('No secret message found.', 'info');
+      }
+    } catch (err) {
+      showToast('Error during decoding: ' + err.message, 'error');
+    }
+  }, 100);
+}
+window.processSteganoDecode = processSteganoDecode;
+
+function copySteganoDecoded() {
+  const text = document.getElementById('steganoDecodedOutput').value;
+  if (!text) {
+    showToast('Nothing to copy.', 'error');
+    return;
+  }
+
+  navigator.clipboard.writeText(text).then(() => {
+    showToast('Copied to clipboard!', 'success');
+  }).catch(() => {
+    showToast('Failed to copy text.', 'error');
+  });
+}
+window.copySteganoDecoded = copySteganoDecoded;
+
+function formatBytes(bytes) {
+  if (bytes === 0) return '0 Bytes';
+  const k = 1024;
+  const sizes = ['Bytes', 'KB', 'MB', 'GB'];
+  const i = Math.floor(Math.log(bytes) / Math.log(k));
+  return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
+}
+
 // ─── Boot ─────────────────────────────────────────
 window.addEventListener('load', () => {
   const yr = document.getElementById('footerYear');
   if (yr) yr.textContent = '© ' + new Date().getFullYear();
+
+  initSteganoDragAndDrop();
 
   setTimeout(tryAutoConnect, 300);
 });
